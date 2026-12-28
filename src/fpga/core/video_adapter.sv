@@ -124,7 +124,7 @@ module video_adapter (
     // time. The reader needs 4 clocks per dot, so the last write must
     // trail the start of its burst by > 3*239 + 16*4 clocks. Waiting
     // 896 leaves room to drain the row before the next burst at 1232.
-    // Keep the guest, link port and video raster running at normal speed.
+    // Keep the guest and video raster running at normal speed.
     localparam [9:0] LINE_DELAY = 10'd896;
     reg [33:0] line_ram [0:255];
     reg [7:0] head = 0, tail = 0;
@@ -247,14 +247,14 @@ module video_adapter (
     wire [6:0] digits = percent == 100 ? 7'd0 : percent;
     wire [6:0] tens = digits / 7'd10;
     wire [6:0] ones = digits % 7'd10;
-    localparam [3:0] PERCENT_SIGN = 10, BLANK = 11;
+    localparam [3:0] PERCENT_SIGN = 10, BLANK = 11, CROSS = 12;
     reg [3:0] symbol;
     always @* begin
         case (text_x[5:4])
             0: symbol = percent == 100 ? 4'd1 : BLANK;
             1: symbol = percent >= 10 ? tens[3:0] : BLANK;
             2: symbol = ones[3:0];
-            3: symbol = PERCENT_SIGN;
+            3: symbol = load_error ? CROSS : PERCENT_SIGN;
         endcase
     end
 
@@ -273,6 +273,7 @@ module video_adapter (
             8: glyph = 64'h3c66663c6666663c;
             9: glyph = 64'h3c6666663e060c38;
             PERCENT_SIGN: glyph = 64'h66660c1818306666;
+            CROSS: glyph = 64'h66663c18183c6666;
             default: glyph = 0;
         endcase
     end

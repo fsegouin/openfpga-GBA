@@ -170,21 +170,6 @@ begin
          
          else
       
-            -- register write triggers
-            if (Channel_Wave_Pattern_Duty_written = '1') then
-               sweepcnt <= (others => '0');
-            end if;
-            
-            if (Channel_Sound_length_written = '1') then
-               length_left <= to_unsigned(64, 7) - unsigned(Channel_Sound_length);
-            end if;
-            
-            if (Channel_Initial_Volume_of_envelope_written = '1') then
-               envelope_cnt <= (others => '0');
-               envelope_add <= (others => '0');
-               volume       <= to_integer(unsigned(Channel_Initial_Volume_of_envelope));
-            end if;
-            
             length_on <= Channel_Length_Flag(Channel_Length_Flag'left);
 
             if (ch_on = '1') then
@@ -301,7 +286,18 @@ begin
                sound_out <= (others => '0');
             end if;
          
-            -- CPU writes win over a coincident oscillator or sweep step.
+            -- CPU writes win over a coincident oscillator, sweep, envelope or length step.
+            if (Channel_Wave_Pattern_Duty_written = '1') then
+               sweepcnt <= (others => '0');
+            end if;
+            if (Channel_Sound_length_written = '1') then
+               length_left <= to_unsigned(64, 7) - unsigned(Channel_Sound_length);
+            end if;
+            if (Channel_Initial_Volume_of_envelope_written = '1') then
+               envelope_cnt <= (others => '0');
+               envelope_add <= (others => '0');
+               volume       <= to_integer(unsigned(Channel_Initial_Volume_of_envelope));
+            end if;
             if (Channel_Frequency_written_be(0) = '1') then
                freq_divider(7 downto 0) <= unsigned(Channel_Frequency(7 downto 0));
             end if;

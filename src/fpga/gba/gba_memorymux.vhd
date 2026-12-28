@@ -19,8 +19,6 @@ entity gba_memorymux is
       clk                  : in     std_logic; 
       reset                : in     std_logic;
       ce                   : in     std_logic;
-      ff_select            : in     std_logic := '0';
-      ff_parked            : out    std_logic;
       
       sleep_savestate      : in     std_logic;
       loading_savestate    : in     std_logic;
@@ -132,33 +130,12 @@ architecture arch of gba_memorymux is
       ALLWAIT,
       ALLWAIT_CE,
       WAIT_EWRAM,
-      WAIT_CART,
-      WAIT_FF_NATIVE
+      WAIT_CART
    );
    signal state : tState := IDLE;
    signal io_selected : std_logic;
    signal savestate_access : std_logic;
-   signal ff_intercept : std_logic;
-   signal ff_owner_valid : std_logic := '0';
-   signal ff_owner_dma : std_logic := '0';
 
-   -- Test the actual aligned register-bus lanes. Unaligned halfword/word
-   -- accesses use the existing rotation/byte-enable rules, not a linear span.
-   function serial_lanes(adr : std_logic_vector(31 downto 0);
-                         be : std_logic_vector(3 downto 0)) return boolean is
-      variable lane_addr : unsigned(11 downto 0);
-   begin
-      for lane in 0 to 3 loop
-         lane_addr := unsigned(adr(11 downto 2) & "00") + lane;
-         if be(lane) = '1' and
-            ((lane_addr >= 16#120# and lane_addr <= 16#12B#) or
-             (lane_addr >= 16#134# and lane_addr <= 16#137#) or
-             (lane_addr >= 16#140# and lane_addr <= 16#15B#)) then
-            return true;
-         end if;
-      end loop;
-      return false;
-   end function;
    
    type treadState is
    (
@@ -260,12 +237,9 @@ begin
    savestate_access <= sleep_savestate and (saving_savestate or loading_savestate);
 
    -- Decode the 1 KiB window before truncating the register address for
-   -- the I/O bus, savestate shadow RAM or serial replay.
+   -- the I/O bus or savestate shadow RAM.
    io_selected <= '1' when mem_bus_Adr(31 downto 24) = x"04" and
       unsigned(mem_bus_Adr) < x"04000400" else '0';
-   ff_parked <= '1' when state = WAIT_FF_NATIVE else '0';
-   ff_intercept <= '1' when ff_select = '1' and state = IDLE and mem_bus_ena = '1' and
-      io_selected = '1' and serial_lanes(mem_bus_Adr, rotate_BE) else '0';
 
    wait_sram     <= 4 when (cart_waitcnt(1 downto 0) = "00") else
                     3 when (cart_waitcnt(1 downto 0) = "01") else
@@ -625,8 +599,7 @@ begin
    end process;
    
    -- response
-   mem_bus_done_out <= '0' when state = WAIT_FF_NATIVE else
-                       mem_bus_done or (cart_done and cart_nowait);
+   mem_bus_done_out <= mem_bus_done or (cart_done and cart_nowait);
    
    cart_readback_muxed <= cart_readback when (mem_bus_done = '1') else
                           cart_readdata;
@@ -644,8 +617,7 @@ begin
          when READSTATE_GBBUS      =>
             mem_bus_din_unrot <= wired_out;
             if (wired_done = '0') then
-               if ((ff_owner_valid = '1' and ff_owner_dma = '1') or
-                   (ff_owner_valid = '0' and dma_on = '1')) then
+               if (dma_on = '1') then
                   mem_bus_din_unrot <= lastread_dma;
                else
                   mem_bus_din_unrot <= lastread;
@@ -1104,9 +1076,6 @@ begin
                   wait_is_ewram <= '0';
                end if;
 
-            when WAIT_FF_NATIVE =>
-               null; -- Final priority block below owns parked/replay handling.
-               
             -- reading
             when WAIT_CART =>
                if (wait_timer > 0) then
@@ -1134,40 +1103,6 @@ begin
 
          end case;
 
-         -- A parked serial access is unissued, so CE-stop bookkeeping must
-         -- neither turn it into ALLWAIT_CE nor synthesize a completion. Keep
-         -- its existing saved payload and DMA/CPU owner until replay completes.
-         if (state = WAIT_FF_NATIVE or ff_intercept = '1') then
-            ce_latched_done   <= '0';
-            ce_wait           <= (others => '0');
-            ce_done_hold      <= '0';
-            ce_block_prefetch <= '0';
-            wait_timer_ce     <= 0;
-            mem_bus_done     <= '0';
-            gb_bus_out_ena   <= '0';
-            state            <= WAIT_FF_NATIVE;
-            if (reset = '1' or loading_savestate = '1') then
-               state <= IDLE;
-            elsif (state = WAIT_FF_NATIVE) then
-               if (ff_select = '0' and ce = '1') then
-                  gb_bus_out_ena <= '1';
-                  mem_bus_done   <= '1';
-                  state          <= IDLE;
-               end if;
-            else
-               -- IDLE already captured address/width/direction/rotated write
-               -- data and enables. Preserve the matching read rotation too.
-               readState      <= READSTATE_GBBUS;
-               return_rotate  <= mem_bus_Adr(1 downto 0);
-               ff_owner_dma   <= dma_on;
-               ff_owner_valid <= '1';
-            end if;
-         end if;
-         if (reset = '1' or loading_savestate = '1' or
-             (ff_intercept = '0' and ff_owner_valid = '1' and ce = '1' and mem_bus_done_out = '1')) then
-            ff_owner_valid <= '0';
-         end if;
-         
          prefetch_count <= prefetch_countNext;
       
       end if;

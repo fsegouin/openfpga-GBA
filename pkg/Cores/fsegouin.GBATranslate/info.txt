@@ -1,0 +1,6 @@
+Single-player version with cartridge patches, no link cable.
+Port by mincer_ray. Original core GBA_MiSTer by various contributors.
+
+Any bugs are likely related to this version, do not report them to mincer_ray or MiSTer.
+
+Licensed under GPL-2.0

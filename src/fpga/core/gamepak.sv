@@ -4,6 +4,7 @@
 module gamepak (
     input  wire        clk, enable, guest_reset,
     input  wire        wr_pending,
+    input  wire        half_copy,          // stop after 16 MB
     output reg         rom_wr = 0,
     output reg  [23:0] rom_index = 0,      // halfwords
     output wire [15:0] rom_data,
@@ -168,7 +169,7 @@ module gamepak (
                                 rdata[15:0] <= ad_sample;
                                 rom_wr <= 1;
                                 burst_end <= &rom_index[7:0];
-                                last_word <= &rom_index;
+                                last_word <= &rom_index[22:0] && (rom_index[23] || half_copy);
                             end else if (!writing) begin
                                 if (save_bus)
                                     rdata <= {4{high_sample}};

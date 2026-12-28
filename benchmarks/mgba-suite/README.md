@@ -37,7 +37,7 @@ build_output/mgba-suite/suite-bench.gba
 Override the image if needed:
 
 ```bash
-MGBA_BENCH_DOCKER_IMAGE=devkitpro/devkitarm ./scripts/build_mgba_bench_rom.sh
+MGBA_BENCH_DOCKER_IMAGE=devkitpro/devkitarm:20260610 ./scripts/build_mgba_bench_rom.sh
 ```
 
 ## Build Autorun ROM Locally

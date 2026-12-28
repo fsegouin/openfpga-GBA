@@ -129,6 +129,26 @@
             "value": 1
           }
         ]
+      },
+      {
+        "name": "Cartridge Patch",
+        "id": 31,
+        "type": "list",
+        "enabled": true,
+        "address": "0x9C",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 1,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "On",
+            "value": 1
+          }
+        ]
       }
     ],
     "messages": []

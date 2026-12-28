@@ -121,14 +121,10 @@ if {$::quartus(nameofexecutable) eq "quartus_fit"} {
     # Reserve routing margin for the refresh and fast-forward fill
     # inhibit paths into the SDRAM command pins.
     set_clock_uncertainty -setup -add -rise_from $clk_sys_clock -rise_to $clk_sys_clock 0.850
-    # Rising-edge returns include the serial snapshots and the Flash ID
-    # check that enables the state address counter. The latter missed
-    # setup by 500 ps at slow 85 C. Reserve another 750 ps in the fitter.
+    # Rising-edge returns include the Flash ID check that enables the
+    # state address counter. It missed setup by 500 ps at slow 85 C.
+    # Reserve another 750 ps in the fitter.
     set_clock_uncertainty -setup -add -rise_from $clk_sys_clock -rise_to [get_clocks {gba_exec_native gba_exec_fast}] 2.000
-    # The serial readback crosses in the reverse direction. The half-cycle
-    # stage needs setup margin and the rising-edge bank needs hold margin.
-    # Reserve both during implementation, then verify all actual delays.
-    set_clock_uncertainty -setup -add -fall_from $clk_sys_clock -rise_to [get_clocks {gba_exec_native gba_exec_fast}] 0.350
     # Short returns include the ROM cache and the physical Flash bank
     # bit feeding the state payload (35 ps hold miss at fast 0 C).
     set_clock_uncertainty -hold -add -enable_same_physical_edge -rise_from $clk_sys_clock -rise_to [get_clocks {gba_exec_native gba_exec_fast}] 0.900

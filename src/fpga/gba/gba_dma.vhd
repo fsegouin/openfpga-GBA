@@ -25,7 +25,6 @@ entity gba_dma is
                                    
       dma_on              : out    std_logic;
       dma_on_next         : out    std_logic;
-      ff_parked           : in     std_logic := '0';
       CPU_bus_idle        : in     std_logic;
                                    
       sound_dma_req       : in     std_logic_vector(1 downto 0);
@@ -410,13 +409,10 @@ begin
    Array_done(2) <= dma_bus_done when dma_switch = 2 else '0';
    Array_done(3) <= dma_bus_done when dma_switch = 3 else '0';
    
-   -- A parked I/O request retains its owner. Block new grants, while
-   -- incoming DMA triggers can still queue. Advancing the current read or
-   -- write requires dma_bus_done, which the mux withholds until replay.
-   single_allow_on(0) <= '1' when (lowprio_pending(0) = '0' and dma_idle = '1' and CPU_bus_idle = '1' and ff_parked = '0') else '0';
-   single_allow_on(1) <= '1' when (lowprio_pending(1) = '0' and dma_idle = '1' and CPU_bus_idle = '1' and ff_parked = '0') else '0';
-   single_allow_on(2) <= '1' when (lowprio_pending(2) = '0' and dma_idle = '1' and CPU_bus_idle = '1' and ff_parked = '0') else '0';
-   single_allow_on(3) <= '1' when (lowprio_pending(3) = '0' and dma_idle = '1' and CPU_bus_idle = '1' and ff_parked = '0') else '0';
+   single_allow_on(0) <= '1' when (lowprio_pending(0) = '0' and dma_idle = '1' and CPU_bus_idle = '1') else '0';
+   single_allow_on(1) <= '1' when (lowprio_pending(1) = '0' and dma_idle = '1' and CPU_bus_idle = '1') else '0';
+   single_allow_on(2) <= '1' when (lowprio_pending(2) = '0' and dma_idle = '1' and CPU_bus_idle = '1') else '0';
+   single_allow_on(3) <= '1' when (lowprio_pending(3) = '0' and dma_idle = '1' and CPU_bus_idle = '1') else '0';
    
    lowprio_pending(0) <= '0';
    lowprio_pending(1) <= single_soon(0);

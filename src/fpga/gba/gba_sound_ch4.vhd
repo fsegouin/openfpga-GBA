@@ -128,16 +128,6 @@ begin
          else
       
             -- register write triggers
-            if (Sound_length_written = '1') then
-               length_left <= to_unsigned(64, 7) - unsigned(REG_Sound_length);
-            end if;
-            
-            if (Initial_Volume_of_envelope_written = '1') then
-               envelope_cnt <= (others => '0');
-               envelope_add <= (others => '0');
-               volume       <= to_integer(unsigned(REG_Initial_Volume_of_envelope));
-            end if;
-            
             if (Dividing_Ratio_of_Freq_written = '1') then
                divider_raw := to_unsigned(  8, divider_raw'length);
                case to_integer(unsigned(REG_Dividing_Ratio_of_Freq)) is
@@ -158,16 +148,9 @@ begin
             
             if (Initial_written = '1') then
                length_on <= REG_Length_Flag(REG_Length_Flag'left);
+               -- A trigger doesn't reload an expired length, so a coincident expiry wins.
                if (REG_Initial = "1") then
-                  envelope_cnt <= (others => '0');
-                  envelope_add <= (others => '0');
-                  ch_on        <= not loading_savestate;
-                  
-                  wave_on <= '1'; -- 1 because negative output
-                  lfsr <= (others => '1');
-                  if (REG_Counter_Step_Width = "1") then
-                     lfsr(14 downto 7) <= (others => '0');
-                  end if;
+                  ch_on <= not loading_savestate;
                end if;
             end if;
 
@@ -241,6 +224,27 @@ begin
                end if;
             else
                sound_out <= (others => '0');
+            end if;
+         
+            -- CPU writes win over a coincident length, envelope or LFSR step.
+            if (Sound_length_written = '1') then
+               length_left <= to_unsigned(64, 7) - unsigned(REG_Sound_length);
+            end if;
+            
+            if (Initial_Volume_of_envelope_written = '1') then
+               envelope_cnt <= (others => '0');
+               envelope_add <= (others => '0');
+               volume       <= to_integer(unsigned(REG_Initial_Volume_of_envelope));
+            end if;
+            
+            if (Initial_written = '1' and REG_Initial = "1") then
+               envelope_cnt <= (others => '0');
+               envelope_add <= (others => '0');
+               wave_on      <= '1'; -- 1 because negative output
+               lfsr         <= (others => '1');
+               if (REG_Counter_Step_Width = "1") then
+                  lfsr(14 downto 7) <= (others => '0');
+               end if;
             end if;
          
             sound_on <= ch_on;

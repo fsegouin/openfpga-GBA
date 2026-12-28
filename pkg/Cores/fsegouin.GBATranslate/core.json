@@ -5,10 +5,10 @@
       "platform_ids": [
         "gba"
       ],
-      "shortname": "GBA",
-      "description": "Game Boy Advance with RTC. Active development, check the README for more feature info.",
-      "author": "mincer_ray",
-      "url": "https://github.com/mincer-ray/openfpga-GBA",
+      "shortname": "GBATranslate",
+      "description": "Single-player GBA with cartridge patches. No link cable.",
+      "author": "fsegouin",
+      "url": "https://github.com/fsegouin/openfpga-GBA",
       "version": "2.0.0",
       "date_release": "2026-12-19"
     },
@@ -21,7 +21,7 @@
         "analog_output": false
       },
       "hardware": {
-        "link_port": true,
+        "link_port": false,
         "cartridge_adapter": "0x41010000"
       }
     },

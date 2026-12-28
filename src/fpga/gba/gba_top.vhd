@@ -21,12 +21,7 @@ entity gba_top is
    );
    port 
    (
-      clk6x                 : in std_logic;
-      clk6xIndex            : in unsigned(2 downto 0);
-      ff_select             : in std_logic;
       ff_pause              : in std_logic;
-      ff_parked             : out std_logic;
-      ff_wall_tick          : in std_logic;
       clk1x                : in     std_logic;  
       -- settings                 
       GBA_on                : in     std_logic;  -- switching from off to on = reset
@@ -103,19 +98,6 @@ entity gba_top is
       state_capture_safe    : in     std_logic := '1';
       load_done             : out    std_logic;                     -- savestate successfully loaded
       -- Keys - all active high   
-      serial_so_out         : out    std_logic;
-      serial_so_oe          : out    std_logic;
-      serial_so_in          : in     std_logic;
-      serial_si_out         : out    std_logic;
-      serial_si_oe          : out    std_logic;
-      serial_si_in          : in     std_logic;
-      serial_sd_out         : out    std_logic;
-      serial_sd_oe          : out    std_logic;
-      serial_sd_in          : in     std_logic;
-      serial_sc_out         : out    std_logic;
-      serial_sc_oe          : out    std_logic;
-      serial_sc_in          : in     std_logic;
-      serial_link_active    : out    std_logic;
 
       KeyA                  : in     std_logic; 
       KeyB                  : in     std_logic;
@@ -170,7 +152,6 @@ architecture arch of gba_top is
    signal pauseCnt        : unsigned(8 downto 0);
    signal pause_active    : std_logic;
    signal ff_pause_owned  : std_logic := '0';
-   signal ff_parked_i     : std_logic;
 
    -- debug
    signal debug_bus_active : std_logic := '0';
@@ -306,8 +287,7 @@ architecture arch of gba_top is
    signal PC_in_BIOS       : std_logic;
    signal cpu_halt         : std_logic;
    signal cpu_stop, peripheral_ce, unhalt : std_logic;
-   signal keypad_wake, serial_wake, stop_wake : std_logic;
-   signal stop_sys         : std_logic := '0';
+   signal keypad_wake, stop_wake : std_logic;
    signal sound_l, sound_r : std_logic_vector(15 downto 0);
    signal lastread         : std_logic_vector(31 downto 0);
    signal lastread_dma     : std_logic_vector(31 downto 0);
@@ -357,12 +337,7 @@ architecture arch of gba_top is
    signal IRP_LCDStat : std_logic;
    signal IRP_Timer   : std_logic_vector(3 downto 0);
    signal IRP_DMA     : std_logic_vector(3 downto 0);
-   signal serial_bus : proc_bus_gb_type;
-   signal serial_native_tick : std_logic;
-   signal serial_abort_sys : std_logic := '1';
-   signal serial_irq_6x : std_logic;
-   signal serial_irq_toggle : std_logic := '0';
-   signal serial_irq_sync : std_logic_vector(2 downto 0) := (others => '0');
+   signal serial_abort : std_logic := '1';
    signal IRP_Serial  : std_logic;
    signal IRP_Joypad  : std_logic;
    
@@ -390,7 +365,6 @@ begin
 
    ------------- cycling
    inPause <= pause_active;
-   ff_parked <= ff_parked_i;
 
    -- HALT leaves peripherals running. STOP freezes the sources of new
    -- timer, sound and scanline DMA requests. Keep clocking the bus so
@@ -403,7 +377,7 @@ begin
    -- GBA Programming Manual 16.1.2: STOP wakes on enabled external
    -- conditions independently of IME, without raising the normal IF bit.
    -- This core has no Game Pak IRQ input.
-   stop_wake <= (REG_IRP_IE(12) and keypad_wake) or (REG_IRP_IE(7) and serial_wake);
+   stop_wake <= REG_IRP_IE(12) and keypad_wake;
    unhalt <= stop_wake when cpu_stop = '1' else cpu_unhalt;
    
    process (clk1x)
@@ -431,17 +405,15 @@ begin
                   else
                      pause_active <= '1';
                   end if;
-                  if (pauseCnt(8 downto 7) > 0 and pause = '0' and sleep_savestate = '0' and sleep_rewind = '0' and ff_pause = '0' and
-                      (ff_pause_owned = '0' or (ff_pause = '0' and (ff_parked_i = '0' or ff_select = '0')))) then
+                  if (pauseCnt(8 downto 7) > 0 and pause = '0' and sleep_savestate = '0' and sleep_rewind = '0' and ff_pause = '0') then
                      state <= WAITUNPAUSE;
                   end if;
                   -- A trigger registered on the last live CE can arrive a
                   -- cycle after WAITPAUSE accepts the CPU boundary. DMA has
                   -- no CE. Resume to drain it, then retry the requested pause.
-                  -- A parked serial transfer must first switch back to native.
                   -- After qualification the selector can already be changing.
                   -- Acknowledge ownership until the supervisor releases it.
-                  if (dma_on_next = '1' and ff_parked_i = '0' and
+                  if (dma_on_next = '1' and
                       (ff_pause = '0' or pauseCnt(8) = '0')) then
                      state <= RUNNING;
                   end if;
@@ -458,10 +430,7 @@ begin
                when WAITPAUSE =>
                   ce    <= '1';
                   if ff_pause = '1' then ff_pause_owned <= '1'; end if;
-                  -- A parked serial access has not reached the peripheral;
-                  -- CPU or DMA can therefore be frozen at this held request.
-                  if ((ff_pause_owned = '1' or ff_pause = '1') and ff_parked_i = '1') or
-                     (cpu_stop = '1' and stop_wake = '0' and CPU_bus_idle = '1' and
+                  if (cpu_stop = '1' and stop_wake = '0' and CPU_bus_idle = '1' and
                       dma_on = '0' and dma_on_next = '0' and mem_bus_ena = '0') or
                      ((ff_pause_owned = '1' or ff_pause = '1') and cpu_halt = '1' and
                       dma_on = '0' and dma_on_next = '0' and mem_bus_ena = '0') or
@@ -469,7 +438,7 @@ begin
                      state    <= PAUSING;
                      ce       <= '0'; 
                      pauseCnt <= (others => '0');
-                  elsif (ff_pause_owned = '1' and ff_pause = '0' and ff_parked_i = '0' and
+                  elsif (ff_pause_owned = '1' and ff_pause = '0' and
                          pause = '0' and sleep_savestate = '0' and sleep_rewind = '0' and KeyPause = '0') then
                      -- Cancellation must not leave a halted CPU waiting for a branch.
                      state <= RUNNING;
@@ -482,8 +451,7 @@ begin
                      -- arrives between pause release and the first live CE.
                      ff_pause_owned <= '1';
                      state <= PAUSING;
-                  elsif ((allowUnpause = '1' or is_simu = '1') and
-                      (ff_pause_owned = '0' or (ff_pause = '0' and (ff_parked_i = '0' or ff_select = '0')))) then
+                  elsif (allowUnpause = '1' or is_simu = '1') then
                      state <= RUNNING;
                   end if;
             
@@ -499,72 +467,25 @@ begin
    reg_wired_or(7)   <= (others => '0');
    reg_wired_done(7) <= '0';
    
-   -- The write payload is stable from phase 0 to issue at phase 4
-   -- (phase 2 while accelerated). Stage it once before its register fanout.
-   -- Reads still see the original combinational address and issue strobe.
-   process (clk6x)
-   begin
-      if rising_edge(clk6x) then
-         serial_bus.Din  <= gb_bus.Din;
-         serial_bus.rst  <= gb_bus.rst;
-         -- Keep rejected loads transparent to the link. A validated restore
-         -- must suppress SIOCNT start bits throughout register replay.
-         serial_abort_sys <= loading_savestate or not GBA_on;
-         stop_sys <= cpu_stop;
-      end if;
-   end process;
-   serial_bus.Adr  <= gb_bus.Adr;
-   serial_bus.rnw  <= gb_bus.rnw;
-   serial_bus.acc  <= gb_bus.acc;
-   serial_bus.bEna <= gb_bus.bEna;
-   -- Register issue follows execution cadence; physical serial time remains
-   -- on the fixed wall clock, including while execution is paused/switched.
-   serial_native_tick <= '1' when (ff_select = '0' and clk6xIndex = 4) or
-                                  (ff_select = '1' and clk6xIndex = 2) else '0';
-   serial_bus.ena <= gb_bus.ena and serial_native_tick;
-
-   -- Preserve short physical-link IRQ pulses across the 6x/1x boundary.
-   process (clk6x)
-   begin
-      if rising_edge(clk6x) then
-         if serial_irq_6x = '1' and stop_sys = '0' then
-            serial_irq_toggle <= not serial_irq_toggle;
-         end if;
-      end if;
-   end process;
+   -- A validated restore must suppress SIOCNT start bits throughout
+   -- register replay.
    process (clk1x)
    begin
       if rising_edge(clk1x) then
-         serial_irq_sync <= serial_irq_sync(1 downto 0) & serial_irq_toggle;
+         serial_abort <= loading_savestate or not GBA_on;
       end if;
    end process;
-   IRP_Serial <= serial_irq_sync(2) xor serial_irq_sync(1);
 
    igba_serial : entity work.gba_serial
    port map
    (
       clk1x           => clk1x,
-      clk100          => clk6x,
-      gb_bus          => serial_bus,
+      gb_bus          => gb_bus,
       wired_out       => reg_wired_or(8),
       wired_done      => reg_wired_done(8),
-      new_exact_cycle => ff_wall_tick and not stop_sys,
-      stop_wake       => serial_wake,
-      serial_abort    => serial_abort_sys,
-      IRP_Serial      => serial_irq_6x,
-      serial_so_out          => serial_so_out,
-      serial_so_oe           => serial_so_oe,
-      serial_so_in           => serial_so_in,
-      serial_si_out          => serial_si_out,
-      serial_si_oe           => serial_si_oe,
-      serial_si_in           => serial_si_in,
-      serial_sd_out          => serial_sd_out,
-      serial_sd_oe           => serial_sd_oe,
-      serial_sd_in           => serial_sd_in,
-      serial_sc_out          => serial_sc_out,
-      serial_sc_oe           => serial_sc_oe,
-      serial_sc_in           => serial_sc_in,
-      serial_link_active     => serial_link_active
+      ce              => peripheral_ce,
+      serial_abort    => serial_abort,
+      IRP_Serial      => IRP_Serial
    );
    
    igba_joypad : entity work.gba_joypad
@@ -837,8 +758,6 @@ begin
       clk                  => clk1x,
       reset                => reset,
       ce                   => ce,
-      ff_select            => ff_select,
-      ff_parked            => ff_parked_i,
                            
       sleep_savestate      => sleep_savestate,
       loading_savestate    => loading_savestate,
@@ -945,7 +864,6 @@ begin
    (
       clk                 => clk1x,
       reset               => reset,
-      ff_parked           => ff_parked_i,
                            
       savestate_bus       => savestate_bus,
       ss_wired_out        => save_wired_or(2),
@@ -1199,9 +1117,9 @@ begin
    debug_irq(16) <= REG_IME(0);
    debug_irq(31 downto 17) <= (others => '0');
 
-   -- VBlank can pulse just after the last enabled edge. The keypad
-   -- and physical link keep running while CE is low. Preserve their
-   -- interrupts across pauses without stretching the DMA triggers.
+   -- VBlank and serial can pulse just after the last enabled edge. The
+   -- keypad keeps running while CE is low. Preserve their interrupts across
+   -- pauses without stretching the DMA triggers.
    process (clk1x)
    begin
       if rising_edge(clk1x) then
@@ -1234,11 +1152,11 @@ begin
             cpu_irq       <= '0';
 
          elsif cpu_stop = '1' then
-            -- A VBlank pulse from the last active edge or a completing
-            -- DMA can arrive after STOP latches. Keep those pulses, but
-            -- ignore frozen comparators and the wake event itself.
+            -- A VBlank or serial pulse from the last active edge or a
+            -- completing DMA can arrive after STOP latches. Keep those
+            -- pulses, but ignore frozen comparators and the wake event itself.
             IRPFLags      <= IRPFLags or IRPFLags_next;
-            IRPFLags_next <= (0 => IRP_VBlank, others => '0');
+            IRPFLags_next <= (0 => IRP_VBlank, 7 => IRP_Serial, others => '0');
             IRPFLags_next(11 downto 8) <= IRP_DMA;
             cpu_unhalt    <= '0';
             cpu_irq_next  <= '0';

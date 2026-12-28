@@ -59,6 +59,16 @@
         "deferload": true,
         "extensions": ["sav"],
         "size_maximum": "0x20000"
+      },
+      {
+        "name": "Cartridge Patch",
+        "id": 6,
+        "required": false,
+        "parameters": "0x88",
+        "filename": "cart_patch.bin",
+        "extensions": ["bin"],
+        "address": "0x15000000",
+        "size_maximum": "0x1000000"
       }
     ]
   }

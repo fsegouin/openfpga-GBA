@@ -49,7 +49,7 @@ for ((seed = first; seed <= last; seed++)); do
     cp "$run/original.qsf" "$work/$qsf"
     # Reusing a prior seed's result after a missing report is unsafe.
     rm -rf "$work/src/fpga/build/output_files" "$work/build_output/reports"
-    docker run --rm -v "$work":/build -w /build raetro/quartus:21.1 \
+    docker run --rm -v "$work":/build -w /build raetro/quartus:21.1@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b \
         quartus_sh -t scripts/seed_sweep_build.tcl "$seed" 2>&1 | tee "$dir/build.log" | tail -20
 
     cp "$work"/src/fpga/build/output_files/ap_core.{sta.summary,fit.summary,rbf} "$dir/"

@@ -23,9 +23,7 @@ entity gba_pocket_split is
       ff_fill_inhibit       : in  std_logic;
       ff_pause              : in  std_logic;
       ff_paused             : out std_logic;
-      ff_parked             : out std_logic;
       ff_cart_idle          : out std_logic;
-      ff_wall_tick          : in  std_logic;
       ff_elapsed            : in  unsigned(7 downto 0);
       reset                 : in  std_logic;
 
@@ -83,19 +81,6 @@ entity gba_pocket_split is
       bios_wrdata           : in  std_logic_vector(31 downto 0);
       bios_wr               : in  std_logic;
 
-      serial_so_out         : out    std_logic;
-      serial_so_oe          : out    std_logic;
-      serial_so_in          : in     std_logic;
-      serial_si_out         : out    std_logic;
-      serial_si_oe          : out    std_logic;
-      serial_si_in          : in     std_logic;
-      serial_sd_out         : out    std_logic;
-      serial_sd_oe          : out    std_logic;
-      serial_sd_in          : in     std_logic;
-      serial_sc_out         : out    std_logic;
-      serial_sc_oe          : out    std_logic;
-      serial_sc_in          : in     std_logic;
-      serial_link_active    : out    std_logic;
 
       KeyA                  : in  std_logic;
       KeyB                  : in  std_logic;
@@ -342,14 +327,9 @@ begin
    port map
    (
       clk1x                => clk1x,
-      clk6x                => clk6x,
-      clk6xIndex           => clk6xIndex_masked,
-      ff_select            => ff_select,
-      ff_wall_tick         => ff_wall_tick,
       GBA_on               => GBA_on,
       pause                => state_pause,
       ff_pause             => ff_pause,
-      ff_parked            => ff_parked,
       allowUnpause         => '1',
       inPause              => ff_paused,
       GBA_lockspeed        => GBA_lockspeed,
@@ -415,19 +395,6 @@ begin
       state_capture_safe   => capture_safe,
       load_done            => load_done,
 
-      serial_so_out          => serial_so_out,
-      serial_so_oe           => serial_so_oe,
-      serial_so_in           => serial_so_in,
-      serial_si_out          => serial_si_out,
-      serial_si_oe           => serial_si_oe,
-      serial_si_in           => serial_si_in,
-      serial_sd_out          => serial_sd_out,
-      serial_sd_oe           => serial_sd_oe,
-      serial_sd_in           => serial_sd_in,
-      serial_sc_out          => serial_sc_out,
-      serial_sc_oe           => serial_sc_oe,
-      serial_sc_in           => serial_sc_in,
-      serial_link_active     => serial_link_active,
       KeyA                 => KeyA,
       KeyB                 => KeyB,
       KeySelect            => KeySelect,

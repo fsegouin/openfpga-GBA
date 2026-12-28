@@ -6,7 +6,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SUITE_DIR="$PROJECT_DIR/reference/repos/mgba-suite"
 PATCH_FILE="$PROJECT_DIR/benchmarks/mgba-suite/mgba-suite-bench.patch"
 OUTPUT_DIR="$PROJECT_DIR/build_output/mgba-suite"
-IMAGE="${MGBA_BENCH_DOCKER_IMAGE:-devkitpro/devkitarm}"
+IMAGE="${MGBA_BENCH_DOCKER_IMAGE:-devkitpro/devkitarm:20260610@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5}"
 SUITE_COMMIT="2a8eca19d896720cfcd6a2da400f7ab722ddd60c"
 
 mkdir -p "$(dirname "$SUITE_DIR")"

@@ -102,11 +102,11 @@ endmodule
 
 module ff_control (
     input wire clk_service, clk_native, clk_exec, locked, game_reset,
-    input wire requested, audio_enabled, link_active, loader_busy, export_active, video_busy,
-    input wire cart_idle, ewram_idle, paused, parked, ss_save, ss_load, ss_loading, ss_busy,
+    input wire requested, audio_enabled, loader_busy, export_active, video_busy,
+    input wire cart_idle, ewram_idle, paused, ss_save, ss_load, ss_loading, ss_busy,
     output wire exec_save, exec_load,
     output reg hold_reset = 1'b1,
-    output wire select_fast, mask, pause_exec, inhibit_fills, mute, wall_tick,
+    output wire select_fast, mask, pause_exec, inhibit_fills, mute,
     output wire [7:0] elapsed
 );
     wire native_ready, pause_request, switching;
@@ -152,7 +152,7 @@ module ff_control (
         idle_s <= {idle_s[0],cart_idle && ewram_idle};
     end
 
-    // Only a verified 2x run starts a session. A serial guard or save can
+    // Only a verified 2x run starts a session. A busy display or save can
     // force 1x without ending it. A request blocked from the start stays audible.
     wire reset_active=reset_s[2];
     reg fast_session=0;
@@ -181,17 +181,7 @@ module ff_control (
             else if(ss_busy) awaiting_busy <= 0;
         end
     end
-    // An intercepted I/O transfer keeps native mode selected until it
-    // can execute. Cover the time from replay through serial guard reload.
-    reg [2:0] parked_s=0;
-    reg [5:0] park_guard=0;
-    always @(posedge clk_service) begin
-        parked_s <= {parked_s[1:0],parked};
-        if(!locked || reset_active) park_guard <= 0;
-        else if(parked_s[2]) park_guard <= 6'd63;
-        else if(park_guard!=0) park_guard <= park_guard-1'b1;
-    end
-    wire force_native = reset_active || video_busy || parked_s[2] || park_guard!=0 || link_active || loader_busy || export_active ||
+    wire force_native = reset_active || video_busy || loader_busy || export_active ||
                         ss_save || ss_load || pending_save || pending_load ||
                         awaiting_busy || ss_busy || ss_loading;
     speed_switch switcher (
@@ -215,7 +205,6 @@ module ff_control (
         else if(phase==5) phase <= 0;
         else phase <= phase+1'b1;
     end
-    assign wall_tick = phase==4;
     // Never sample a counter change on the /3 or /6 rising edge.
     reg [7:0] produced=0, consumed=0;
     always @(posedge clk_service) if(phase==0) produced <= produced+1'b1;

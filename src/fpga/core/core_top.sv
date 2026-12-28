@@ -369,34 +369,15 @@ assign cart_tran_pin31 = 1'bz;
 assign cart_tran_pin31_dir = 1'b0;
 
 // ---- Link Cable ----
-// gba_serial owns the mode mux and supplies one value/OE pair per physical
-// pin. Keep the FPGA pad and Pocket level-translator direction in lockstep.
-// Feeding every pad back also permits GPIO readback and driven-pin feedback.
-wire serial_so_out;
-wire serial_so_oe;
-wire serial_so_in = port_tran_so;
-wire serial_si_out;
-wire serial_si_oe;
-wire serial_si_in = port_tran_si;
-wire serial_sd_out;
-wire serial_sd_oe;
-wire serial_sd_in = port_tran_sd;
-wire serial_sc_out;
-wire serial_sc_oe;
-wire serial_sc_in = port_tran_sck;
-wire serial_link_active;
-
-assign port_tran_so     = serial_so_oe ? serial_so_out : 1'bz;
-assign port_tran_so_dir = serial_so_oe;
-
-assign port_tran_si     = serial_si_oe ? serial_si_out : 1'bz;
-assign port_tran_si_dir = serial_si_oe;
-
-assign port_tran_sd     = serial_sd_oe ? serial_sd_out : 1'bz;
-assign port_tran_sd_dir = serial_sd_oe;
-
-assign port_tran_sck     = serial_sc_oe ? serial_sc_out : 1'bz;
-assign port_tran_sck_dir = serial_sc_oe;
+// Unused. Release every pin and point the level translators inwards.
+assign port_tran_so      = 1'bz;
+assign port_tran_so_dir  = 1'b0;
+assign port_tran_si      = 1'bz;
+assign port_tran_si_dir  = 1'b0;
+assign port_tran_sck     = 1'bz;
+assign port_tran_sck_dir = 1'b0;
+assign port_tran_sd      = 1'bz;
+assign port_tran_sd_dir  = 1'b0;
 
 // ---- PSRAM Controller (save import staging) ----
 // Die 1 stages packed APF save words. Runtime reads, writes and exports use
@@ -510,6 +491,11 @@ always @(posedge clk_sys) begin
         payload_received <= 1'b1;
 end
 
+// Cartridge patch slot at 0x15000000: the upper 16 MB of ROM space.
+// Dropped for SD games.
+wire patch_ingress = ingress_dest == INGRESS_ROM && ingress_addr[27:25] == 3'd2;
+wire patch_wr = ingress_accept && patch_ingress && cart_mode;
+
 wire bios_ingress_busy;
 wire save_loader_ready;
 wire save_writes_idle;
@@ -519,7 +505,7 @@ wire save_area_wr_req = save_init_wr_req || backup_wr_req;
 wire boot_wr_blocked = sdram_wr_pending || ss_write_reserve;
 assign ingress_ready = ingress_dest == INGRESS_BIOS ? !bios_ingress_busy :
                        ingress_dest == INGRESS_SAVE ? save_loader_ready :
-                       (cart_mode && !payload_ingress) ||
+                       (patch_ingress ? !cart_mode : cart_mode && !payload_ingress) ||
                        (sdram_ready && !boot_wr_blocked && !save_area_wr_req);
 assign ingress_fence_ready = save_writes_idle && !bios_ingress_busy &&
                              sdram_ready && !sdram_wr_pending;
@@ -534,6 +520,7 @@ end
 
 // Write interface for both boot sources. Share the SDRAM offset, length and quirk detector.
 // Leave APF's Ready To Run handshake independent of the post-power copy.
+wire slot_run = slot_enabled && loader_drained && sdram_ready;
 wire slot_rom_wr, slot_invalid;
 wire [7:0] slot_progress;
 wire [23:0] slot_index;
@@ -554,7 +541,7 @@ wire [7:0] backup_wdata;
 wire cart_done;
 
 gamepak physical_cart (
-    .clk(clk_sys), .enable(slot_enabled && loader_drained && sdram_ready),
+    .clk(clk_sys), .enable(slot_run), .half_copy(patch_active),
     .guest_reset((reset_gba && !backup_owner) || !slot_requested), .wr_pending(boot_wr_blocked),
     .rom_wr(slot_rom_wr), .rom_index(slot_index), .rom_data(slot_rom_data), .loaded(slot_loaded),
     .invalid(slot_invalid), .progress(slot_progress),
@@ -567,14 +554,30 @@ gamepak physical_cart (
 );
 assign slot_done = cart_done && !backup_owner;
 
-// The cart copy starts after the fence, so it never overlaps payload writes.
-wire rom_loader_wr = cart_mode ? slot_rom_wr : ingress_accept && ingress_dest == INGRESS_ROM && !payload_ingress;
+// The original cart data feeds save detection. Only the SDRAM copy is patched.
+wire patch_enabled_sys, multiboot;
+wire patch_active, patch_replace, patch_complete, patch_failed;
+wire [15:0] patch_data;
+
+cart_patch rom_patch (
+    .clk(clk_sys), .load_reset(~pll_core_locked || new_dataslot_load_start),
+    .file_wr(patch_wr), .file_index(ingress_addr[23:1]), .file_data(ingress_data),
+    .run(slot_run), .allow(patch_enabled_sys && !multiboot),
+    .rom_wr(slot_rom_wr), .rom_index(slot_index), .rom_data(slot_rom_data),
+    .cart_id(detected_cart_id), .cart_version(cart_revision[7:0]),
+    .active(patch_active), .replace(patch_replace), .replace_data(patch_data),
+    .complete(patch_complete), .failed(patch_failed)
+);
+
+// The cart copy starts after the fence, so it never overlaps file writes.
+wire rom_loader_wr = cart_mode ? slot_rom_wr : ingress_accept && ingress_dest == INGRESS_ROM && !payload_ingress && !patch_ingress;
 wire [27:0] rom_loader_addr = cart_mode ? {3'b0, slot_index, 1'b0} : ingress_addr;
 wire [15:0] rom_loader_data = cart_mode ? slot_rom_data : ingress_data;
 // The BIOS writes transfer mode 2 (Normal) and slave ID 1 to header 0xC4.
-wire boot_sdram_wr = rom_loader_wr || payload_wr;
-wire [27:0] boot_sdram_addr = payload_wr ? ingress_addr : rom_loader_addr;
-wire [15:0] boot_sdram_data = !payload_wr ? rom_loader_data :
+wire boot_sdram_wr = rom_loader_wr || payload_wr || patch_wr;
+wire [27:0] boot_sdram_addr = payload_wr || patch_wr ? ingress_addr : rom_loader_addr;
+wire [15:0] boot_sdram_data = patch_replace ? patch_data :
+                              !(payload_wr || patch_wr) ? rom_loader_data :
                               ingress_addr[24:0] == 25'hC4 ? 16'h0102 : ingress_data;
 
 // ---- BIOS loading ----
@@ -722,8 +725,8 @@ wire reset_gba;
 // crossing local. Only the service register fans out into the backend.
 reg ewram_reset_sys = 1'b1;
 always @(posedge clk_sys) ewram_reset_sys <= reset_gba;
-wire ff_select, ff_phase_mask, ff_pause, ff_fill_inhibit, ff_wall_tick;
-wire ff_parked, ff_cart_idle, ff_paused, ff_reset_hold, ff_save, ff_load;
+wire ff_select, ff_phase_mask, ff_pause, ff_fill_inhibit;
+wire ff_cart_idle, ff_paused, ff_reset_hold, ff_save, ff_load;
 wire [7:0] ff_elapsed;
 
 ewram_bridge ewram_service (
@@ -862,7 +865,7 @@ always @(posedge clk_sys) begin
     if (~pll_core_locked || new_dataslot_load_start)
         last_rom_halfword <= 0;
     else if (rom_loader_wr)
-        last_rom_halfword <= rom_loader_addr[25:1];
+        last_rom_halfword <= rom_loader_addr[25:1] | {1'b0, patch_active, 23'd0};
 end
 wire [24:0] max_rom_addr = {1'b0, last_rom_halfword[24:1]} + last_rom_halfword[0];
 
@@ -1059,14 +1062,20 @@ synch_3 s_save_data_loaded_1x(save_data_received, save_data_loaded_1x, clk_gba_e
 // Multiboot starts in EWRAM once per load, after the cart save backup.
 // The guest stays in reset if the backup fails.
 wire multiboot_enabled_sys;
-wire multiboot = multiboot_enabled_sys && payload_received;
+assign multiboot = multiboot_enabled_sys && payload_received;
 wire backup_ok, backup_failed;
 // Only SD games need the emulated save area initialized. slot_loaded
 // includes the BIOS fence, ROM header check and final SDRAM write drain.
 // EEPROM and no-save carts can't be backed up.
 wire backup_run = cart_mode && multiboot && slot_loaded && det_sram_or_flash;
 wire backup_refused = cart_mode && multiboot && slot_loaded && !det_sram_or_flash;
-wire boot_ready = cart_mode ? slot_loaded && (!multiboot || backup_ok) : save_sdram_init_done;
+// A patch that doesn't fit the cart data also holds the guest in reset.
+wire boot_ready = cart_mode ? slot_loaded && patch_complete && (!multiboot || backup_ok) : save_sdram_init_done;
+// The guest stays in reset after a refused boot, so a state load can't finish.
+reg boot_refused = 0;
+always @(posedge clk_sys)
+    boot_refused <= slot_invalid || backup_failed || backup_refused ||
+                    patch_failed || (slot_loaded && !patch_complete);
 wire boot_ready_1x, multiboot_1x;
 synch_3 s_boot_ready_1x(boot_ready, boot_ready_1x, clk_gba_exec);
 synch_3 s_multiboot_1x(multiboot, multiboot_1x, clk_gba_exec);
@@ -1103,7 +1112,7 @@ assign vpll_feed = 1'bZ;
 
 wire    clk_gba_6x;         // 100.663296 MHz — cart/SDRAM/service domain
 wire    clk_sdram_phase;    // 100.663296 MHz, ~248 deg (6831 ps) — SDRAM clock
-wire    clk_gba_native;     // Fixed 16.777216 MHz reference for RTC, link and turbo
+wire    clk_gba_native;     // Fixed 16.777216 MHz reference for RTC and turbo
 wire    clk_gba_fast;       // Fixed 33.554432 MHz
 wire    clk_gba_exec;         // Selected clock for the GBA's clk1x ports and *_1x signals
 wire    clk_sys = clk_gba_6x;
@@ -1179,9 +1188,9 @@ wire    [31:0]  rtc_date_bcd;
 wire    [31:0]  rtc_time_bcd;
 wire            rtc_valid;
 
-wire            slot_invalid_74a;
-synch_3 slot_invalid_sync(.i(slot_invalid), .o(slot_invalid_74a), .clk(clk_74a));
-wire            savestate_supported = !cart_selected || (cart_powered && !slot_invalid_74a);
+wire            boot_refused_74a;
+synch_3 boot_refused_sync(.i(boot_refused), .o(boot_refused_74a), .clk(clk_74a));
+wire            savestate_supported = !cart_selected || (cart_powered && !boot_refused_74a);
 wire    [31:0]  savestate_addr = 32'h40000000;
 wire    [31:0]  savestate_size = 32'h60D18;       // 0x18346 addr-units × 4 bytes
 wire    [31:0]  savestate_maxloadsize = 32'h60D18;
@@ -1464,6 +1473,7 @@ reg [1:0] turbo_mode = 0; // 0 = Disabled, 1 = Turbo A, 2 = Turbo B
 reg [2:0] color_mode = 0; // 0 = Off, 1 = GBA 2.2, 2 = GBA 1.6, 3 = NDS 1.6, 4 = VBA 1.4
 reg multiboot_option = 0;  // Boot the multiboot payload instead of the BIOS
 reg multiboot_enabled = 0; // The option as of the last launch
+reg patch_enabled = 1;     // Read once per cartridge copy
 
 reg [13:0] reset_counter = 0;
 wire       core_reset = (reset_counter != 0);
@@ -1480,6 +1490,7 @@ always @(posedge clk_74a) begin
         32'h90: color_mode <= (bridge_wr_data <= 32'd4) ? bridge_wr_data[2:0] : 3'd0;
         32'h94: ff_audio       <= bridge_wr_data[0];
         32'h98: multiboot_option <= bridge_wr_data[0];
+        32'h9C: patch_enabled  <= bridge_wr_data[0];
         default: ;
         endcase
     end
@@ -1494,6 +1505,7 @@ end
 wire ff_audio_s;
 synch_3 ff_audio_sync(ff_audio, ff_audio_s, clk_sys);
 synch_3 multiboot_enabled_sync(multiboot_enabled, multiboot_enabled_sys, clk_sys);
+synch_3 patch_enabled_sync(patch_enabled, patch_enabled_sys, clk_sys);
 
 // ---- Synchronize remaining settings into the selected execution domain ----
 wire [1:0] ff_mode_s;
@@ -1525,10 +1537,11 @@ synch_3 game_sleep_sync (.i(game_sleep), .o(game_sleep_vid), .clk(clk_vid));
 
 // Display only. These slowly changing bits never feed the loader or CPU.
 // A selected slot isn't enabled until APF releases reset.
-wire cart_error = slot_invalid || (reset_n_sys && !slot_requested) || backup_failed || backup_refused;
+wire cart_error = boot_refused || (reset_n_sys && !slot_requested);
+wire [7:0] cart_page = patch_active ? {slot_progress[6:0], 1'b1} : slot_progress;
 wire [9:0] cart_video;
 synch_3 #(.WIDTH(10)) cart_video_sync (
-    .i({cart_mode && !boot_ready, cart_error, slot_progress}),
+    .i({cart_mode && !boot_ready, cart_error, cart_page}),
     .o(cart_video), .clk(clk_vid)
 );
 
@@ -1665,7 +1678,7 @@ wire state_rnw_1x, state_req_1x, state_ack_1x;
 // save import or physical ROM copy is still running. Both boot writers
 // yield to reserved staging writes. Delay playback until the guest is ready.
 wire ss_reset = !pll_core_locked || !reset_n_sys || core_reset_s ||
-                new_dataslot_load_start || (cart_mode && (!slot_requested || slot_invalid));
+                new_dataslot_load_start || (cart_mode && (!slot_requested || boot_refused));
 reg [3:0] guest_starting = 4'hf;
 always @(posedge clk_sys)
     guest_starting <= {guest_starting[2:0], reset_gba};
@@ -1698,14 +1711,13 @@ ff_control ff_supervisor (
     .locked(pll_core_locked), .game_reset(reset_gba),
     .requested(fast_forward_requested), .audio_enabled(ff_audio_s),
     .video_busy(video_busy_s),
-    .link_active(serial_link_active),
     .loader_busy(!loader_drained || !save_writes_idle || bios_ingress_busy),
     .export_active(save_export_active), .cart_idle(ff_cart_idle), .ewram_idle(ff_ewram_idle),
-    .paused(ff_paused), .parked(ff_parked), .ss_save(ss_save), .ss_load(ss_load),
+    .paused(ff_paused), .ss_save(ss_save), .ss_load(ss_load),
     .ss_loading(ss_loading), .ss_busy(ss_busy), .exec_save(ff_save), .exec_load(ff_load),
     .hold_reset(ff_reset_hold), .select_fast(ff_select), .mask(ff_phase_mask),
     .pause_exec(ff_pause), .inhibit_fills(ff_fill_inhibit), .mute(ff_mute),
-    .wall_tick(ff_wall_tick), .elapsed(ff_elapsed)
+    .elapsed(ff_elapsed)
 );
 
 savestate_cdc state_crossing (
@@ -1761,9 +1773,7 @@ gba_pocket_split #(
     .ff_fill_inhibit      ( ff_fill_inhibit ),
     .ff_pause             ( ff_pause ),
     .ff_paused            ( ff_paused ),
-    .ff_parked            ( ff_parked ),
     .ff_cart_idle         ( ff_cart_idle ),
-    .ff_wall_tick         ( ff_wall_tick ),
     .ff_elapsed           ( ff_elapsed ),
     .GBA_cputurbo         ( 1'b0 ),
     .GBA_flash_1m         ( det_flash_1m_1x ),
@@ -1802,19 +1812,6 @@ gba_pocket_split #(
     .bios_wrdata          ( bios_32_data ),
     .bios_wr              ( bios_32_wr ),
 
-    .serial_so_out         ( serial_so_out ),
-    .serial_so_oe          ( serial_so_oe ),
-    .serial_so_in          ( serial_so_in ),
-    .serial_si_out         ( serial_si_out ),
-    .serial_si_oe          ( serial_si_oe ),
-    .serial_si_in          ( serial_si_in ),
-    .serial_sd_out         ( serial_sd_out ),
-    .serial_sd_oe          ( serial_sd_oe ),
-    .serial_sd_in          ( serial_sd_in ),
-    .serial_sc_out         ( serial_sc_out ),
-    .serial_sc_oe          ( serial_sc_oe ),
-    .serial_sc_in          ( serial_sc_in ),
-    .serial_link_active    ( serial_link_active ),
     .KeyA                 ( key_a ),
     .KeyB                 ( key_b ),
     .KeySelect            ( key_select ),

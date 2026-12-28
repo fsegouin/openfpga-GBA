@@ -176,6 +176,7 @@
 
     .meta {
       display: grid;
+      margin: 0;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
@@ -273,7 +274,7 @@
 
     .field-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
 
@@ -291,7 +292,7 @@
       background: #fbfcfd;
     }
 
-    .field span {
+    .field > span {
       display: block;
       color: var(--muted);
       font-size: 0.74rem;
@@ -346,6 +347,7 @@
       padding: 5px 8px;
       background: #fbfcfd;
       color: var(--muted);
+      text-wrap: pretty;
     }
 
     .checks li.good {
@@ -389,6 +391,7 @@
       background: #fbfcfd;
       color: var(--muted);
       font-size: 0.92rem;
+      text-wrap: pretty;
     }
 
     .notice.bad {
@@ -401,6 +404,10 @@
       border-color: rgba(20, 108, 67, 0.24);
       background: #e9f6ef;
       color: var(--good);
+    }
+
+    .nowrap {
+      white-space: nowrap;
     }
 
     .hidden {
@@ -419,7 +426,6 @@
         grid-template-columns: 1fr;
       }
 
-      .field-grid,
       .meta {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -713,7 +719,7 @@
       add(hourOk, "Hour is BCD 00..23.");
       add(minuteOk, "Minute is BCD 00..59.");
       add(secondOk, "Second is BCD 00..59.");
-      add(paddingOk, "Footer padding bytes 10..15 are zero.", "warn");
+      add(paddingOk, "Footer padding bytes 10..15 should be zero.", "warn");
 
       const valid = checks
         .filter(function (check) { return check.level !== "warn"; })
@@ -971,6 +977,19 @@
       return timestamp + " / " + formatZonedDateTime(date, state.timeZone);
     }
 
+    function appendTokens(element, text) {
+      text.match(/ |[^ \/]*\/|[^ \/]+/g).forEach(function (token) {
+        if (token === " ") {
+          element.append(token);
+          return;
+        }
+        const span = document.createElement("span");
+        span.className = "nowrap";
+        span.textContent = token;
+        element.append(span, document.createElement("wbr"));
+      });
+    }
+
     function candidateKey(candidate) {
       return candidate.offset + ":" + candidate.mode;
     }
@@ -1168,7 +1187,7 @@
           detail.textContent = "No footer is present at this offset. Patching will append one.";
         } else {
           const parts = decodedDateParts(candidate.decoded);
-          detail.textContent = formatDateParts(parts) + " / " + formatEpoch(candidate.decoded.timestamp);
+          appendTokens(detail, formatDateParts(parts) + " / " + formatEpoch(candidate.decoded.timestamp));
         }
 
         body.append(title, detail);
@@ -1231,7 +1250,7 @@
         const name = document.createElement("span");
         name.textContent = item[0];
         const value = document.createElement("strong");
-        value.textContent = item[1];
+        appendTokens(value, item[1]);
         field.append(name, value);
         fields.append(field);
       });
@@ -1245,7 +1264,7 @@
       candidate.validation.checks.forEach(function (check) {
         const li = document.createElement("li");
         li.className = check.level === "warn" ? (check.ok ? "good" : "warn") : (check.ok ? "good" : "bad");
-        li.textContent = check.text;
+        li.textContent = (check.ok ? "Pass: " : check.level === "warn" ? "Warning: " : "Fail: ") + check.text;
         checks.append(li);
       });
 
@@ -1262,9 +1281,10 @@
     function updateTimeZoneStatus() {
       const now = new Date();
       const label = state.timeZone || "browser local timezone";
-      els.timeZoneStatus.textContent = "Now in " + label + ": " +
+      els.timeZoneStatus.innerHTML = "";
+      appendTokens(els.timeZoneStatus, "Now in " + label + ": " +
         makeZonedInputValue(now, state.timeZone).replace("T", " ") +
-        " (" + formatUtcOffset(now, state.timeZone) + ")";
+        " (" + formatUtcOffset(now, state.timeZone) + ")");
     }
 
     function setCurrentTimeInput() {

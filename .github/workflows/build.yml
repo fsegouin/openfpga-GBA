@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -24,12 +24,14 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.ref }}
 
       - name: Bump version
         id: version
         run: |
-          CURRENT=$(jq -r '.core.metadata.version' pkg/Cores/mincer_ray.GBA/core.json)
+          CURRENT=$(jq -r '.core.metadata.version' pkg/Cores/fsegouin.GBATranslate/core.json)
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
           case "${{ inputs.bump }}" in
             major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
@@ -37,37 +39,35 @@ jobs:
             patch) PATCH=$((PATCH + 1)) ;;
           esac
           NEW="${MAJOR}.${MINOR}.${PATCH}"
-          jq --arg v "$NEW" '.core.metadata.version = $v' pkg/Cores/mincer_ray.GBA/core.json > tmp.json && mv tmp.json pkg/Cores/mincer_ray.GBA/core.json
-          jq --arg d "$(date -u +%Y-%m-%d)" '.core.metadata.date_release = $d' pkg/Cores/mincer_ray.GBA/core.json > tmp.json && mv tmp.json pkg/Cores/mincer_ray.GBA/core.json
+          jq --arg v "$NEW" '.core.metadata.version = $v' pkg/Cores/fsegouin.GBATranslate/core.json > tmp.json && mv tmp.json pkg/Cores/fsegouin.GBATranslate/core.json
+          jq --arg d "$(date -u +%Y-%m-%d)" '.core.metadata.date_release = $d' pkg/Cores/fsegouin.GBATranslate/core.json > tmp.json && mv tmp.json pkg/Cores/fsegouin.GBATranslate/core.json
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
           echo "Bumped $CURRENT → $NEW"
 
       - name: Build and verify timing
         run: ./scripts/build.sh
 
+      - name: Package release zip
+        run: cd pkg && zip -r ../fsegouin.GBATranslate_${{ steps.version.outputs.version }}.zip .
+
       - name: Commit version bump
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add pkg/Cores/mincer_ray.GBA/core.json
+          git add pkg/Cores/fsegouin.GBATranslate/core.json
           git commit -m "release v${{ steps.version.outputs.version }}"
           git tag "v${{ steps.version.outputs.version }}"
-          git push origin HEAD --tags
-
-      - name: Package release zip
-        run: cd pkg && zip -r ../mincer_ray.GBA_${{ steps.version.outputs.version }}.zip .
+          git push --atomic origin HEAD "v${{ steps.version.outputs.version }}"
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }}
-          files: mincer_ray.GBA_${{ steps.version.outputs.version }}.zip
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" "fsegouin.GBATranslate_$VERSION.zip" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$VERSION" --generate-notes
 
       - name: Upload timing report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: timing
           path: build_output/timing.txt
@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reports
           path: |

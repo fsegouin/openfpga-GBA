@@ -186,10 +186,6 @@ begin
                choutput_on <= REG_SOUND3CNT_L_Sound_Channel_3_Off(REG_SOUND3CNT_L_Sound_Channel_3_Off'left);
             end if;
             
-            if (SOUND3CNT_H_Sound_length_written = '1') then
-               length_left <= to_unsigned(256, 9) - unsigned(REG_SOUND3CNT_H_Sound_length);
-            end if;
-            
             if (SOUND3CNT_H_Sound_Volume_written = '1') then
                volume_shift  <= to_integer(unsigned(REG_SOUND3CNT_H_Sound_Volume));
             end if;
@@ -261,6 +257,11 @@ begin
             else
                sound_out <= (others => '0');
                sound_on  <= '0';
+            end if;
+
+            -- A length write wins over a coincident length step.
+            if (SOUND3CNT_H_Sound_length_written = '1') then
+               length_left <= to_unsigned(256, 9) - unsigned(REG_SOUND3CNT_H_Sound_length);
             end if;
 
             -- A low-byte frequency write must not replay a previous trigger.

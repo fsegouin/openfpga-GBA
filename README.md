@@ -1,6 +1,6 @@
-# GBA for Analogue Pocket
+# GBATranslate for Analogue Pocket
 
-[![Latest Release](https://img.shields.io/github/v/tag/mincer-ray/openfpga-GBA?label=latest)](https://github.com/mincer-ray/openfpga-GBA/releases/latest) [![Downloads](https://img.shields.io/github/downloads/mincer-ray/openfpga-GBA/total)](https://github.com/mincer-ray/openfpga-GBA/releases) [![Platform](https://img.shields.io/badge/platform-Analogue%20Pocket-blue)](https://openfpga-library.github.io/analogue-pocket/)
+A single-player version of [openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA) by mincer_ray that can patch a cartridge in memory. There is no link cable support, games see an empty link port. It installs as `Cores/fsegouin.GBATranslate` next to the original core and shares its `Assets/` and `Saves/` folders.
 
 From [MiSTer GBA core](https://github.com/MiSTer-devel/GBA_MiSTer) at the `accuracy` branch
 
@@ -12,8 +12,8 @@ From [MiSTer GBA core](https://github.com/MiSTer-devel/GBA_MiSTer) at the `accur
 - **Button Turbo (Bound to X button)**
 - **Cartridge Play** - load a cartridge from the pocket slot with all core features enabled. loading a memory does NOT overwrite cart save. only manual saves update the cart. Sleep/Wake for now does not work on physical carts.
 - **Automatic RTC and Rumble** - no more force quirk toggle everything just works
-- **Link Cable** - 2/3/4p Multiplayer, GCN link, GBA wireless, Single Pak download
 - **Multiboot** - boot a multiboot program from SD with a cart in the slot, the cart save gets backed up first
+- **Cartridge Patch** - patch the copy of a cartridge in memory from a file on SD, the cart itself is never changed
 - **Filters**
 - **Color correction** — GBA 2.2, GBA 1.6, NDS 1.6, VBA 1.4
 
@@ -51,16 +51,39 @@ For save files produced by older releases, the following tools might be able to 
 
 Put a multiboot program at `/Assets/gba/common/multiboot.mb` and turn on **Boot Multiboot File** in the core menu. The setting applies the next time the core is launched. This lets tools like Poke Transporter GB run with a cart in the slot, without a link cable transfer.
 
-Insert the cart before choosing **Play Cartridge**. Every launch backs up the cart save to `/Saves/gba/common/cart-backups/` first. If the backup fails the loading text turns red and the program does not start. If this happens, create the `cart-backups` folder on the SD card and try again.
+Insert the cart before choosing **Play Cartridge**. Every launch backs up the cart save to `/Saves/gba/common/cart-backups/` first. If the backup fails the loading text turns red with an X in place of the % and the program does not start. If this happens, create the `cart-backups` folder on the SD card and try again.
 
 - **Reset Core** boots normally. Relaunch the core to run the program again.
 - Only SRAM and Flash saves can be backed up, EEPROM carts are not supported.
 
+## Cartridge Patch
+
+Put a patch file at `/Assets/gba/common/cart_patch.bin` and choose **Play Cartridge**. If the file matches the game code and revision of the cart, the patched copy boots. Any other cart boots normally. Turn off **Cartridge Patch** in the core menu to boot unpatched, the setting applies the next time the core is launched.
+
+If the game code and revision match but the cart data doesn't fit the patch, the loading text turns red with an X in place of the % and the game does not start. A launch that boots a multiboot file leaves the cart unpatched, also after **Reset Core**.
+
+The game still saves to the cart as usual, and no backup is made. Only load memories made with the same patch file and setting.
+
+The file is little endian, up to 16 MB, and is loaded as is at `0x09000000` (ROM offset `0x1000000`):
+
+| Offset | Size | Contents |
+| --- | --- | --- |
+| `0x00` | 4 | `GPAT` |
+| `0x04` | 4 | Game code, same as cart header `0xAC` |
+| `0x08` | 2 | Format version, 1 |
+| `0x0A` | 2 | Cart revision, same as cart header `0xBC` |
+| `0x0C` | 2 | Record count, 0 to 60 |
+| `0x0E` | 2 | 0 |
+| `0x10` | 8 each | Records: ROM offset (4), original value (2), new value (2) |
+| `0x200` | | Patch code and data |
+
+Unused space before `0x200` is zero. Record offsets are even, ascending, and from `0x100` up to `0xFFFFFE`, any other order or offset stops the boot like a mismatch. A file under 512 bytes or with an invalid header is ignored. Memory past the end of the file is not cleared.
+
+The file takes the place of the upper 16 MB of the ROM, so only carts up to 16 MB can be patched. Some Classic NES and Famicom Mini carts can't reach the patch data.
+
 ## Installation
 
-The core should be available on pocket manager apps, or you can install manually:
-
-1. Download the latest release
+1. Download a build
 2. Copy the 3 folders `Cores/`, `Platforms/`, `Assets/`  to your SD card
    - **macOS users:** Note: macOS Finder replaces folders instead of merging them so do it all manually and be careful.
 3. Place your ROMs and `gba_bios.bin` in `/Assets/gba/common/`
@@ -77,7 +100,7 @@ Should be very easy
 ### Prerequisites
 
 - Docker
-- `raetro/quartus:21.1` Docker image
+- `raetro/quartus:21.1@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b` Docker image
 
 ### Build
 
@@ -87,6 +110,7 @@ Should be very easy
 
 ## Credits
 
+- **[mincer_ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA)**: the Pocket core this version is based on
 - **[MiSTer GBA core](https://github.com/MiSTer-devel/GBA_MiSTer)** — original FPGA GBA implementation
 - **[Analogue openFPGA](https://www.analogue.co/developer)** — platform framework and core template
 - **[budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC)** — reference for MiSTer-to-Pocket porting patterns
